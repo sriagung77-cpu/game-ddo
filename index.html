@@ -1,0 +1,1318 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>MotoTech Racer: Final Simulation V5.1 (Mobile Ready)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script> 
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Black+Ops+One&family=Roboto:wght@400;700&display=swap');
+
+        body {
+            background: #111;
+            overflow: hidden;
+            font-family: 'Roboto', sans-serif;
+            /* Mencegah zoom/scroll pada layar sentuh saat bermain */
+            touch-action: none; 
+            user-select: none;
+        }
+
+        #game-root { position: relative; width: 100%; height: 100vh; }
+        #game-layer { position: absolute; inset: 0; z-index: 1; }
+        #ui-layer { 
+            position: absolute; 
+            inset: 0; 
+            z-index: 10; 
+            pointer-events: none; 
+        }
+        .interactive { pointer-events: auto; }
+        
+        /* HUD STYLES */
+        .hud-text { font-family: 'Black Ops One', cursive; text-shadow: 2px 2px 0px #000; }
+        .panel {
+            background: rgba(0, 0, 0, 0.7);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            backdrop-filter: blur(4px);
+            border-radius: 8px;
+        }
+
+        /* COCKPIT */
+        #cockpit { pointer-events: none; overflow: hidden; }
+        .handlebars {
+            position: absolute; 
+            bottom: -5%; 
+            width: 120%; 
+            left: -10%;
+            transition: transform 0.1s; 
+            pointer-events: none; 
+            z-index: 5;
+        }
+        /* Efek Rem */
+        .braking { transform: translateY(5px) scale(1.05); }
+
+        /* CONTROLS (Optimized for Touch) */
+        .btn-game {
+            background: rgba(255, 255, 255, 0.1);
+            border: 2px solid rgba(255, 255, 255, 0.4);
+            border-radius: 50%;
+            backdrop-filter: blur(5px);
+            transition: all 0.1s;
+            /* Ukuran touch target yang besar untuk mobile */
+            width: 18vmin; 
+            height: 18vmin;
+            min-width: 70px;
+            min-height: 70px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .btn-game:active { 
+            background: rgba(255, 215, 0, 0.4); 
+            border-color: gold; 
+            transform: scale(0.95); 
+        }
+        
+        /* ANIMATIONS */
+        @keyframes bounce { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+        .bouncing { animation: bounce 0.2s infinite; }
+
+        /* Custom input for Sertifikat */
+        .inp-cert {
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            transition: border-color 0.2s;
+        }
+        .inp-cert:focus { border-color: #facc15; outline: none; }
+
+        /* Direction Arrow */
+        #direction-arrow {
+            position: absolute;
+            top: 10%; 
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 5rem;
+            color: rgba(255, 255, 255, 0.8);
+            text-shadow: 0 0 10px rgba(0, 0, 0, 0.9);
+            transition: all 0.1s ease-out;
+            opacity: 0;
+            pointer-events: none;
+            z-index: 8;
+        }
+
+        /* Responsive Layout for Mobile Landscape */
+        @media (max-width: 1024px) and (orientation: landscape) {
+            #rotate-warning { display: none !important; }
+            .btn-game {
+                width: 15vmin;
+                height: 15vmin;
+                min-width: 60px;
+                min-height: 60px;
+            }
+            .hud-text { font-size: 2rem !important; }
+        }
+
+        /* Warning for Portrait Mode */
+        @media (orientation: portrait) {
+            #rotate-warning { display: flex !important; }
+            #game-root { display: none !important; }
+        }
+    </style>
+</head>
+<body class="text-white">
+
+    <div id="rotate-warning" class="hidden fixed inset-0 z-[100] bg-black flex-col items-center justify-center p-5 text-center">
+        <div class="text-6xl mb-4 animate-spin">📱</div>
+        <h2 class="text-2xl font-bold text-yellow-500">PUTAR PERANGKAT KE LANDSCAPE</h2>
+        <p class="text-gray-400">Game balap ini memerlukan layar lebar untuk pengalaman terbaik.</p>
+    </div>
+
+    <div id="game-root" class="relative w-full h-screen">
+        
+        <canvas id="canvas" class="block w-full h-full"></canvas>
+
+        <div id="direction-arrow">▲</div>
+
+        <div id="cockpit" class="absolute inset-0 pointer-events-none overflow-hidden">
+            <img id="bar-img" src="https://img.icons8.com/external-flaticons-lineal-color-flat-icons/512/external-motorcycle-racing-flaticons-lineal-color-flat-icons-2.png" 
+                 class="handlebars filter brightness-50 sepia-[.5] hue-rotate-[180deg]">
+            
+            <div class="absolute bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md h-32 bg-gradient-to-t from-black to-transparent flex justify-center items-end pb-4">
+                <div class="text-center">
+                    <div class="flex items-baseline justify-center gap-1">
+                        <span id="hud-speed" class="text-6xl hud-text text-white">0</span>
+                        <span class="text-sm font-bold text-gray-400">KM/H</span>
+                    </div>
+                    <div class="w-64 h-4 bg-gray-800 rounded-full border border-gray-600 overflow-hidden relative mt-1">
+                        <div id="hud-rpm" class="h-full w-0 bg-gradient-to-r from-green-500 via-yellow-400 to-red-600 transition-all duration-75"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div id="ui-layer" class="p-4 flex flex-col justify-between h-full">
+            <div class="flex justify-between items-start w-full">
+                <div class="panel px-4 py-2">
+                    <div class="text-xs text-blue-300 font-bold tracking-widest">PROGRESS</div>
+                    <div id="hud-dist" class="text-2xl hud-text">0%</div>
+                </div>
+                
+                <div class="panel px-4 py-2 text-center">
+                    <div class="text-xs text-yellow-300 font-bold tracking-widest">SKOR</div>
+                    <div id="hud-score" class="text-2xl hud-text text-yellow-400">1000</div>
+                </div>
+
+                <div class="panel px-4 py-2 text-right">
+                    <div class="text-xs text-red-300 font-bold tracking-widest">WAKTU</div>
+                    <div id="hud-time" class="text-2xl hud-text">00:00</div>
+                </div>
+            </div>
+
+            <div id="alert-msg" class="hidden absolute top-1/4 left-1/2 -translate-x-1/2 bg-red-600/90 border-2 border-white px-8 py-4 rounded-xl text-center shadow-[0_0_30px_red] animate-pulse">
+                <h2 class="text-4xl hud-text italic">ENGINE CHECK!</h2>
+                <p class="font-bold">Jawab Soal Untuk Perbaikan</p>
+            </div>
+            
+            <div id="offroad-warning" class="hidden absolute top-1/4 left-1/2 -translate-x-1/2 bg-yellow-600/90 border-2 border-white px-8 py-4 rounded-xl text-center shadow-[0_0_30px_yellow] animate-pulse">
+                <h2 class="text-4xl hud-text italic">KELUAR JALUR!</h2>
+                <p class="font-bold">Kecepatan Maksimum Turun Drastis</p>
+            </div>
+
+            <div class="interactive flex justify-between items-end w-full pb-2">
+                <div class="flex gap-2 sm:gap-4">
+                    <button id="btn-left" class="btn-game text-4xl font-bold text-white/50">◀</button>
+                    <button id="btn-right" class="btn-game text-4xl font-bold text-white/50">▶</button>
+                </div>
+
+                <button id="btn-brake" class="btn-game text-3xl bg-gradient-to-t from-blue-900 to-blue-600 border-blue-500 shadow-[0_0_20px_rgba(38,130,220,0.5)] flex flex-col items-center justify-center group">
+                    <span class="hud-text text-2xl italic">REM</span>
+                </button>
+                
+                <button id="btn-gas" class="btn-game text-3xl bg-gradient-to-t from-red-900 to-red-600 border-red-500 shadow-[0_0_20px_rgba(220,38,38,0.5)] flex flex-col items-center justify-center group">
+                    <span class="hud-text text-2xl italic">GAS</span>
+                </button>
+            </div>
+        </div>
+
+        <div id="menu-screen" class="interactive absolute inset-0 bg-gray-900 z-50 flex flex-col items-center justify-center bg-[url('https://www.transparenttextures.com/patterns/dark-matter.png')]">
+            <h1 class="text-7xl hud-text text-transparent bg-clip-text bg-gradient-to-r from-yellow-400 to-red-600 mb-2 italic transform -skew-x-12">MOTO TECH<br><span class="text-white text-5xl">REAL RACING</span></h1>
+            
+            <div class="bg-black/60 p-8 rounded-2xl border border-gray-600 backdrop-blur-sm w-full max-w-md mt-6">
+                <input id="inp-name" type="text" placeholder="NAMA PEMBALAP" class="w-full bg-gray-800 border border-gray-600 rounded p-3 text-center text-white font-bold mb-3 focus:border-yellow-500 outline-none uppercase">
+                <input id="inp-school" type="text" placeholder="NAMA SEKOLAH" class="w-full bg-gray-800 rounded p-3 text-center text-gray-300 text-sm mb-3 uppercase inp-cert">
+                <input id="inp-class" type="text" placeholder="KELAS" class="w-full bg-gray-800 rounded p-3 text-center text-gray-300 text-sm mb-3 uppercase inp-cert">
+                <input id="inp-instructor" type="text" placeholder="NAMA INSTRUKTUR/GURU MAPEL" class="w-full bg-gray-800 rounded p-3 text-center text-gray-300 text-sm mb-6 uppercase inp-cert">
+
+                <div class="space-y-3">
+                    <button onclick="startGame('easy')" class="w-full py-4 bg-green-700 hover:bg-green-600 rounded font-bold border-l-4 border-green-400 text-left px-6 relative overflow-hidden group">
+                        <span class="relative z-10">LEVEL 1: ROOKIE (Dasar TKR & TSM - KELAS X)</span>
+                        <div class="absolute inset-0 bg-green-500 transform -translate-x-full group-hover:translate-x-0 transition-transform opacity-30"></div>
+                    </button>
+                    <button onclick="startGame('medium')" class="w-full py-4 bg-blue-700 hover:bg-blue-600 rounded font-bold border-l-4 border-blue-400 text-left px-6 relative overflow-hidden group">
+                        <span class="relative z-10">LEVEL 2: PRO (Sistem Mesin & Chassis - KELAS XI)</span>
+                        <div class="absolute inset-0 bg-blue-500 transform -translate-x-full group-hover:translate-x-0 transition-transform opacity-30"></div>
+                    </button>
+                    <button onclick="startGame('hard')" class="w-full py-4 bg-red-700 hover:bg-red-600 rounded font-bold border-l-4 border-red-400 text-left px-6 relative overflow-hidden group">
+                        <span class="relative z-10">LEVEL 3: CHAMPION (Sistem Kelistrikan & Diagnosa - KELAS XII)</span>
+                        <div class="absolute inset-0 bg-red-500 transform -translate-x-full group-hover:translate-x-0 transition-transform opacity-30"></div>
+                    </button>
+                </div>
+                
+                <button onclick="showInstructions()" class="w-full py-2 mt-4 bg-gray-700 hover:bg-gray-800 rounded font-bold text-white border-l-4 border-gray-400 relative overflow-hidden group">
+                    <span class="relative z-10">CARA BERMAIN ℹ️</span>
+                </button>
+                <button onclick="exitApp()" class="w-full py-3 mt-3 bg-gray-600 hover:bg-gray-700 rounded font-bold text-white border-l-4 border-gray-400 relative overflow-hidden group">
+                    <span class="relative z-10">KELUAR APLIKASI 🚪</span>
+                </button>
+            </div>
+        </div>
+        
+        <div id="instruction-modal" class="interactive hidden absolute inset-0 z-[65] bg-black/90 flex items-center justify-center p-4">
+            <div class="bg-gray-800 w-full max-w-3xl rounded-xl border-2 border-green-500 shadow-2xl overflow-hidden">
+                <div class="bg-green-600 p-4">
+                    <h3 class="font-bold text-black text-2xl flex items-center gap-2">TUTORIAL BALAP MOTO TECH</h3>
+                </div>
+                <div class="p-8 space-y-4">
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div>
+                            <h4 class="text-xl font-bold text-yellow-400 mb-2">1. Kontrol Motor (Keyboard/Sentuh)</h4>
+                            <ul class="list-disc list-inside space-y-1 ml-4 text-gray-300">
+                                <li>**Gas:** Tombol **W** atau **Panah Atas** (Keyboard), atau tombol **GAS** (Sentuh).</li>
+                                <li>**Rem:** Tombol **S**, **Panah Bawah**, atau **Spasi** (Keyboard), atau tombol **REM** (Sentuh).</li>
+                                <li>**Belok Kiri:** Tombol **A** atau **Panah Kiri** (Keyboard), atau tombol **◀** (Sentuh).</li>
+                                <li>**Belok Kanan:** Tombol **D** atau **Panah Kanan** (Keyboard), atau tombol **▶** (Sentuh).</li>
+                            </ul>
+                        </div>
+                        <div>
+                            <h4 class="text-xl font-bold text-yellow-400 mb-2">2. Aturan Permainan</h4>
+                            <ul class="list-disc list-inside space-y-1 ml-4 text-gray-300">
+                                <li>**Jalur Balap:** Jaga motor tetap di jalan aspal (abu-abu).</li>
+                                <li>**Offroad (Keluar Jalur):** Jika keluar ke rumput, kecepatan akan **turun drastis**. Steering akan sangat kuat, gunakan untuk segera kembali!</li>
+                                <li>**Checkpoint/Quiz:** Anda harus menjawab 10 soal di sepanjang lintasan.</li>
+                                <li>**Skor & Waktu:** Skor awal 1000. Jawaban benar menambah skor, jawaban salah mengurangi skor dan menambah penalti waktu (+10 detik).</li>
+                            </ul>
+                        </div>
+                    </div>
+                    <div class="border-t border-gray-700 pt-4 mt-4">
+                        <h4 class="text-xl font-bold text-red-400 mb-2">3. Kriteria Kelulusan (Lulus Level)</h4>
+                        <p class="text-gray-300">Untuk memenangkan level dan membuka kunci level berikutnya, Anda harus mencapai:</p>
+                        <ul class="list-disc list-inside space-y-1 ml-4 font-bold text-green-300">
+                            <li>Jumlah Jawaban Benar **Minimal 7** dari 10 soal.</li>
+                            <li>Skor Akhir **Minimal 700**.</li>
+                        </ul>
+                        <p class="text-sm italic text-gray-500 mt-2">Jika gagal, Anda harus mengulang level tersebut.</p>
+                    </div>
+                    
+                </div>
+                <div class="bg-gray-700 p-4 text-right">
+                    <button onclick="hideInstructions()" class="py-2 px-6 bg-yellow-500 text-black font-bold rounded hover:bg-yellow-400 transition">OK, MULAI BALAP!</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="quiz-modal" class="interactive hidden absolute inset-0 z-[60] bg-black/90 flex items-center justify-center p-4">
+            <div class="bg-gray-800 w-full max-w-3xl rounded-xl border-2 border-yellow-500 shadow-2xl overflow-hidden animate-[bounce_0.5s]">
+                <div class="bg-yellow-600 p-4 flex justify-between items-center">
+                    <h3 class="font-bold text-black text-xl flex items-center gap-2"><span class="text-2xl">🔧</span> MEKANIK CHALLENGE</h3>
+                    <div class="bg-black/80 text-yellow-500 px-3 py-1 rounded font-mono font-bold">SOAL <span id="q-num">1</span>/10</div>
+                </div>
+                <div class="p-8">
+                    <p id="q-text" class="text-2xl text-white font-bold mb-8 leading-snug">Pertanyaan akan muncul di sini...</p>
+                    <div id="q-options" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+                </div>
+            </div>
+        </div>
+
+        <div id="end-screen" class="interactive hidden absolute inset-0 z-[70] bg-gray-900/95 flex flex-col items-center justify-center p-4">
+            <div id="certificate-box" class="border-[10px] border-double p-10 max-w-3xl w-full text-center bg-white relative shadow-2xl">
+                <h1 id="end-status" class="text-6xl font-extrabold mb-4 hud-text"></h1>
+
+                <div class="absolute top-0 left-0 w-16 h-16 border-t-[6px] border-l-[6px] border-yellow-600"></div>
+                <div class="absolute bottom-0 right-0 w-16 h-16 border-b-[6px] border-r-[6px] border-yellow-600"></div>
+                
+                <h2 class="text-5xl font-bold font-serif text-gray-800 mb-2">SERTIFIKAT KELULUSAN</h2>
+                <p class="text-sm tracking-[0.4em] text-gray-500 uppercase mb-4">MotoTech Racing Academy</p>
+
+                <div class="text-gray-700 text-sm mb-2">
+                    **KELAS:** <span id="cert-class" class="font-bold"></span>
+                </div>
+                <div class="text-gray-700 text-sm mb-4">
+                    **NAMA SEKOLAH:** <span id="cert-school" class="font-bold"></span>
+                </div>
+
+                <div class="mb-6 bg-yellow-100 p-2 border-l-4 border-yellow-500 text-gray-700 text-sm italic">
+                    Telah Lulus Uji Kompetensi Dasar-Dasar Otomotif
+                </div>
+                
+                <p class="text-lg italic text-gray-600">Diberikan kepada:</p>
+                <h2 id="cert-name" class="text-4xl font-bold text-blue-900 border-b-2 border-yellow-400 inline-block px-10 py-2 mb-6">Nama Siswa</h2>
+                
+                <div class="flex justify-around text-left mt-4 border-t border-gray-300 pt-4">
+                    <div>
+                        <div class="text-xs text-gray-400 uppercase">Level Materi</div>
+                        <div id="cert-level" class="font-bold text-xl">ROOKIE</div>
+                    </div>
+                    <div>
+                        <div class="text-xs text-gray-400 uppercase">Skor Nilai Akhir</div>
+                        <div id="cert-score" class="font-bold text-xl text-green-600">10/10 (Skor: 1000)</div>
+                    </div>
+                    <div>
+                        <div class="text-xs text-gray-400 uppercase">Waktu Tempuh</div>
+                        <div id="cert-time" class="font-bold text-xl">02:30</div>
+                    </div>
+                </div>
+
+                <div class="mt-8 flex justify-between items-end">
+                    <div class="text-left">
+                        <div class="text-xs text-gray-400 uppercase">Guru Mapel / Instruktur</div>
+                        <div id="cert-instructor" class="font-bold text-xl text-gray-800 border-b border-gray-400 inline-block px-2"></div>
+                    </div>
+                    <div>
+                        <img src="https://img.icons8.com/color/48/000000/approved-flag.png" alt="Stamp" class="w-12 h-12 mx-auto mb-1">
+                        <div class="text-sm text-gray-500">Disahkan oleh Sistem</div>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="flex gap-4 mt-6">
+                <button id="btn-download" onclick="downloadCertificate()" class="hidden px-8 py-3 bg-green-700 text-white rounded-full font-bold hover:scale-105 transition shadow-xl">DOWNLOAD SERTIFIKAT 💾</button>
+                
+                <button id="btn-next-level" onclick="goToNextLevel()" class="hidden px-8 py-3 bg-blue-700 text-white rounded-full font-bold hover:scale-105 transition shadow-xl">LANJUT LEVEL BERIKUTNYA 🚀</button>
+                <button onclick="backToMenu(false)" class="px-8 py-3 bg-gray-800 text-white rounded-full font-bold hover:scale-105 transition shadow-xl">KEMBALI KE MENU 🔄</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- DATA SOAL (SMK Kelas X Otomotif) ---
+        const questionBank = {
+            easy: [ 
+                {q: "Prinsip Keselamatan dan Kesehatan Kerja (K3) paling penting di bengkel adalah?", a: ["Kecepatan kerja", "Menggunakan Alat Pelindung Diri (APD)", "Gaya penampilan", "Bekerja sendiri"], c: 1},
+                {q: "Alat ukur yang digunakan untuk mengetahui diameter dalam silinder dengan tingkat ketelitian tinggi adalah?", a: ["Jangka Sorong (Vernier Caliper)", "Cylinder Bore Gauge", "Feeler Gauge", "Dial Indicator"], c: 1},
+                {q: "Komponen yang berfungsi mengubah gerak naik turun piston menjadi gerak putar pada mesin adalah?", a: ["Blok Silinder", "Poros Engkol (Crankshaft)", "Poros Nok (Camshaft)", "Klep (Valve)"], c: 1},
+                {q: "Alat yang berfungsi untuk mengukur celah pada busi, katup, dan kontak pemutus adalah?", a: ["Micrometer", "Feeler Gauge", "Multimeter", "Kunci Momen"], c: 1},
+                {q: "Fungsi utama dari minyak rem (brake fluid) pada sistem rem hidrolik adalah?", a: ["Melumasi kampas rem", "Menyalurkan tekanan pengereman", "Mendinginkan piringan rem", "Membersihkan master rem"], c: 1},
+                {q: "Pada mesin 4 langkah (4-stroke), satu kali proses kerja penuh memerlukan putaran poros engkol sebanyak?", a: ["Satu kali putaran", "Dua kali putaran", "Tiga kali putaran", "Empat kali putaran"], c: 1},
+                {q: "Komponen kelistrikan yang berfungsi membangkitkan percikan api untuk membakar campuran udara dan bahan bakar di ruang bakar adalah?", a: ["Baterai (Aki)", "Koil (Ignition Coil)", "Busi (Spark Plug)", "Alternator"], c: 2},
+                {q: "Apa fungsi radiator pada sistem pendingin mesin kendaraan?", a: ["Memanaskan oli mesin", "Mendinginkan air pendingin (Coolant)", "Menyaring udara masuk", "Memompa bahan bakar"], c: 1},
+                {q: "Untuk mengencangkan baut dengan nilai kekencangan (torsi) tertentu sesuai spesifikasi pabrik, alat yang digunakan adalah?", a: ["Kunci Pas", "Kunci Torsi (Torque Wrench)", "Kunci Sok Biasa", "Impact Wrench"], c: 1},
+                {q: "Di dalam mesin, fungsi utama dari oli mesin (lubricant) adalah?", a: ["Mempercepat pembakaran", "Mencampur bahan bakar dan udara", "Melumasi dan mendinginkan komponen bergerak", "Mengubah gerak putar"], c: 2}
+            ],
+            medium: [ 
+                {q: "Power tool pembuka mur roda dengan cepat menggunakan angin?", a: ["Impact Wrench", "Air Drill", "Gerinda Tangan", "Sander"], c: 0},
+                {q: "Alat yang berfungsi menghasilkan udara bertekanan?", a: ["Generator", "Kompressor", "Radiator", "Busi"], c: 1},
+                {q: "Alat yang digunakan untuk menghaluskan permukaan besi setelah pengelasan?", a: ["Bor Tangan", "Gerinda Tangan", "Jigsaw", "Solder"], c: 1},
+                {q: "Perangkat yang mengubah daya listrik menjadi gerakan putar?", a: ["Motor Listrik", "Kiprok", "Koil", "Baterai"], c: 0},
+                {q: "Power tool yang digunakan untuk membuat lubang pada material keras?", a: ["Bor Listrik/Pneumatik", "Obeng Elektrik", "Heater Gun", "Impact Wrench"], c: 0},
+                {q: "Minyak yang digunakan untuk melumasi bagian-bagian mesin yang bergerak?", a: ["Minyak Rem", "Air Aki", "Oli Mesin", "Coolant"], c: 2},
+                {q: "Sistem yang menggunakan tekanan udara untuk mengoperasikan peralatan bengkel?", a: ["Hidrolik", "Pneumatik", "Elektrikal", "Mekanis"], c: 1},
+                {q: "Fungsi alat cuci bertekanan tinggi (Jet Washer) di bengkel?", a: ["Mengukur tekanan", "Membersihkan kendaraan", "Memotong besi", "Memoles"], c: 1},
+                {q: "Sistem pada mesin yang berfungsi menyalurkan bahan bakar?", a: ["Transmisi", "Sistem Pendingin", "Sistem Bahan Bakar", "Rem"], c: 2},
+                {q: "Alat yang memutar roda gila (flywheel) saat start mesin?", a: ["Alternator", "Dinamo Starter (Motor Starter)", "Pompa Oli", "Distributor"], c: 1}
+            ],
+            hard: [ 
+                {q: "Alat ukur diameter silinder dengan presisi 0.01mm?", a: ["Mistar Baja", "Cylinder Bore Gauge", "Feeler Gauge", "Meteran"], c: 1},
+                {q: "Untuk mengukur celah (gap) pada komponen mesin menggunakan?", a: ["Jangka Sorong", "Feeler Gauge", "Dial Indicator", "Micrometer"], c: 1},
+                {q: "Alat yang digunakan untuk mengukur tegangan, arus, dan hambatan listrik?", a: ["Multimeter/AVO", "Hidrometer", "Tachometer", "Timing Light"], c: 0},
+                {q: "Alat ukur kekencangan (Torsi) baut kepala silinder?", a: ["Kunci Momen (Torque Wrench)", "Kunci Pas", "Impact", "Obeng Torsi"], c: 0},
+                {q: "Alat untuk memeriksa berat jenis air aki?", a: ["Termometer", "Hidrometer", "Ohmmeter", "Voltmeter"], c: 1},
+                {q: "Komponen yang mengubah arus AC yang dihasilkan Spul menjadi DC untuk mengisi baterai?", a: ["CDI", "Koil", "Kiprok (Regulator/Rectifier)", "Flasher"], c: 2},
+                {q: "Alat ukur keolengan piringan rem atau poros?", a: ["Dial Indicator", "Micrometer", "Vernier Caliper", "Fuller"], c: 0},
+                {q: "Apa fungsi Micrometer Sekrup?", a: ["Mengukur panjang kasar", "Mengukur diameter luar dengan presisi tinggi", "Mengukur tekanan ban", "Mengukur suhu"], c: 1},
+                {q: "Nama lain dari Jangka Sorong adalah?", a: ["Micrometer", "Caliper", "Tolok Celah", "Meteran"], c: 1},
+                {q: "Alat yang digunakan untuk menyambung kabel dengan cara memanaskan timah?", a: ["Gerinda", "Solder", "Tack Weld", "Heat Gun"], c: 1}
+            ]
+        };
+        
+        // --- ASSET DAN DATA PEMBALAP AI ---
+        const imageAssets = {};
+        const assetSources = [
+             { name: 'racer1', src: 'https://i.imgur.com/rN5WfGj.png', width: 320, height: 480 },
+             { name: 'racer2', src: 'https://i.imgur.com/WJ9mZ2x.png', width: 320, height: 480 },
+             { name: 'racer3', src: 'https://i.imgur.com/N5M6J6h.png', width: 320, height: 480 }
+        ];
+
+        function loadAssets() {
+            return new Promise(resolve => {
+                let loadedCount = 0;
+                assetSources.forEach(asset => {
+                    const img = new Image();
+                    img.src = asset.src;
+                    img.onload = () => {
+                        imageAssets[asset.name] = { img: img, w: asset.width, h: asset.height };
+                        loadedCount++;
+                        if (loadedCount === assetSources.length) resolve();
+                    };
+                    img.onerror = () => {
+                         console.error(`Gagal memuat aset: ${asset.name}`);
+                         loadedCount++;
+                         if (loadedCount === assetSources.length) resolve();
+                    };
+                });
+            });
+        }
+        
+        const opponents = [
+            { id: 'racer1', asset: 'racer1', z: 3000, x: -0.5, speedMult: 0.95 }, 
+            { id: 'racer2', asset: 'racer2', z: 8000, x: 0.5, speedMult: 1.05 },  
+            { id: 'racer3', asset: 'racer3', z: 15000, x: 0, speedMult: 1.0 }   
+        ];
+        
+        // --- GAME ENGINE VARIABLES ---
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d', { alpha: false });
+        let width, height;
+
+        // Road Params
+        const segmentLength = 200;
+        const rumbleLength = 3;
+        const roadWidth = 2000;
+        const drawDistance = 300; 
+        const cameraHeight = 1000;
+        const cameraDepth = 0.8;
+        let segments = [];
+
+        // Player Params
+        let playerX = 0;
+        let playerZ = 0;
+        let speed = 0;
+        let maxSpeed = 0;
+        let accel = 0;
+        let decel = 0;
+        let brakeDecel = 0; 
+        let maxOffroadSpeed = 1000; 
+        let offroadSteeringBonus = 5; // Ditingkatkan untuk koreksi cepat
+        let steeringSpeed = 0.08; 
+        let levelMaxSpeed = 0;
+        
+        // Game State
+        let gameState = 'MENU'; 
+        let currentLevel = 'easy';
+        
+        // Global Data from Menu Input
+        let playerName = '';
+        let instructorName = 'Bapak/Ibu Guru Mapel'; 
+        let schoolName = 'SMK NEGERI 1 JATENG';
+        let className = 'XII TKR 1';
+        
+        let levelQuestions = [];
+        let currentQIndex = 0;
+        let correctCount = 0;
+        let totalScore = 0; 
+        let startTime = 0;
+        let checkPoints = [];
+        let offroadTime = 0; 
+        let isSliding = false; 
+        
+        // Input
+        let keyLeft = false;
+        let keyRight = false;
+        let keyGas = false;
+        let keyBrake = false; 
+        
+        // Audio Synth
+        let audioCtx, osc, gainNode, noise, noiseGain, offroadNoise, offroadGain, slipNoise, slipGain;
+
+
+        // --- UI & DATA HANDLERS ---
+        function saveMenuData() {
+            const data = {
+                name: document.getElementById('inp-name').value,
+                school: document.getElementById('inp-school').value,
+                class: document.getElementById('inp-class').value,
+                instructor: document.getElementById('inp-instructor').value
+            };
+            localStorage.setItem('mototech_menu_data', JSON.stringify(data));
+        }
+
+        function loadMenuData() {
+            const data = JSON.parse(localStorage.getItem('mototech_menu_data'));
+            if (data) {
+                document.getElementById('inp-name').value = data.name;
+                document.getElementById('inp-school').value = data.school;
+                document.getElementById('inp-class').value = data.class;
+                document.getElementById('inp-instructor').value = data.instructor;
+            } else {
+                document.getElementById('inp-school').value = schoolName;
+                document.getElementById('inp-class').value = className;
+                document.getElementById('inp-instructor').value = instructorName;
+            }
+        }
+        
+        function backToMenu(reload=true) {
+            if (reload) {
+                location.reload(); 
+            } else {
+                document.getElementById('end-screen').classList.add('hidden');
+                document.getElementById('menu-screen').classList.remove('hidden');
+                gameState = 'MENU';
+                
+                // Stop audio
+                if (audioCtx && audioCtx.state !== 'closed') {
+                   if(gainNode) gainNode.gain.setTargetAtTime(0, audioCtx.currentTime, 0.1);
+                   if(noiseGain) noiseGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.1);
+                   if(offroadGain) offroadGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.1);
+                   if(slipGain) slipGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.1);
+                }
+                audioCtx = null;
+                osc = null;
+                
+                loadMenuData();
+            }
+        }
+        
+        function exitApp() {
+            if (confirm("Apakah Anda yakin ingin keluar dari aplikasi?")) {
+                window.close();
+                alert("Terima kasih sudah bermain! (Jika ini di browser, Anda harus menutup tab/window secara manual)");
+            }
+        }
+
+        function showInstructions() {
+             document.getElementById('instruction-modal').classList.remove('hidden');
+        }
+
+        function hideInstructions() {
+             document.getElementById('instruction-modal').classList.add('hidden');
+        }
+        
+        // --- 1. ROAD GENERATION ---
+        function addSegment(curve, y) {
+            let n = segments.length;
+            segments.push({
+                index: n,
+                p1: { world: { y: getLastY(), z:  n   * segmentLength }, camera: {}, screen: {} },
+                p2: { world: { y: y,       z: (n+1) * segmentLength }, camera: {}, screen: {} },
+                curve: curve,
+                color: Math.floor(n/rumbleLength)%2 ? {road:'#333', grass:'#1d5e1d', rumble:'#fff'} : {road:'#2c2c2c', grass:'#144214', rumble:'#c00'},
+                sprites: [] // Untuk menampung objek AI di segmen ini
+            });
+        }
+        function getLastY() { return (segments.length == 0) ? 0 : segments[segments.length-1].p2.world.y; }
+        function addRoad(enter, hold, leave, curve, y) {
+            let startY = getLastY();
+            let endY = startY + (y * segmentLength);
+            let total = enter + hold + leave;
+            for(let n = 0; n < enter; n++) addSegment(easeIn(0, curve, n/enter), easeInOut(startY, endY, n/total));
+            for(let n = 0; n < hold; n++)  addSegment(curve, easeInOut(startY, endY, (enter+n)/total));
+            for(let n = 0; n < leave; n++) addSegment(easeInOut(curve, 0, n/leave), easeInOut(startY, endY, (enter+hold+n)/total));
+        }
+        function easeIn(a,b,percent) { return a + (b-a)*Math.pow(percent,2); }
+        function easeInOut(a,b,percent) { return a + (b-a)*((-Math.cos(percent*Math.PI)/2) + 0.5); }
+        function buildTrack() {
+            segments = [];
+            addRoad(100, 100, 100, 0, 0);       // Straight
+            addRoad(50, 50, 50, 1, 0);          // Gentle Right
+            addRoad(100, 100, 100, 0, 0);       // Straight
+            addRoad(50, 50, 50, -1.5, 0);       // Gentle Left
+            addRoad(100, 100, 100, 0, 15);      // Hill Up
+            addRoad(50, 50, 50, 2, -10);        // Curve Down
+            addRoad(100, 100, 100, 0, 0);       // Straight
+            addRoad(50, 50, 50, -3, 0);         // Moderate Left
+            addRoad(30, 30, 30, 4, 0);          // Sharp Right
+            addRoad(100, 100, 100, 0, 0);       // Finish Straight
+
+            const totalLen = segments.length * segmentLength;
+            checkPoints = [];
+            // Buat 10 checkpoints yang tersebar merata untuk 10 soal
+            for(let i=1; i<=10; i++) {
+                checkPoints.push(Math.floor((i/11) * totalLen));
+            }
+            
+            // Atur posisi awal AI ke dalam segmen
+            opponents.forEach(opponent => {
+                const segIndex = Math.floor(opponent.z / segmentLength);
+                if (segments[segIndex]) {
+                    segments[segIndex].sprites.push(opponent);
+                }
+            });
+        }
+
+        // --- 2. RENDERING ENGINE ---
+        function project(p, cameraX, cameraY, cameraZ, cameraDepth, width, height, roadWidth) {
+            p.camera.x = (p.world.x || 0) - cameraX;
+            p.camera.y = (p.world.y || 0) - cameraY;
+            p.camera.z = (p.world.z || 0) - cameraZ;
+            p.screen.scale = cameraDepth / p.camera.z;
+            p.screen.x = Math.round((width/2) + (p.screen.scale * p.camera.x * width/2));
+            p.screen.y = Math.round((height/2) - (p.screen.scale * p.camera.y * height/2));
+            p.screen.w = Math.round((p.screen.scale * roadWidth * width/2));
+        }
+        function renderPolygon(x1, y1, x2, y2, x3, y3, x4, y4, color) {
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.lineTo(x3, y3); ctx.lineTo(x4, y4);
+            ctx.closePath(); ctx.fill();
+        }
+        
+        function renderSprite(sprite, segment, dx, curve) {
+             const asset = imageAssets[sprite.asset];
+             if (!asset) return;
+
+             // Menghitung posisi dunia AI
+             const spriteWorldX = sprite.x * roadWidth; 
+             const spriteWorldY = segment.p1.world.y; 
+             const spriteWorldZ = segment.p1.world.z; 
+             
+             const p = { world: { x: spriteWorldX, y: spriteWorldY, z: spriteWorldZ }, camera: {}, screen: {} };
+             
+             // Proyeksi
+             project(p, (playerX * roadWidth) - dx, playerY + cameraHeight, playerZ, cameraDepth, width, height, roadWidth);
+
+             const scale = p.screen.scale;
+             // Ukuran gambar diskalakan
+             const w = asset.w * scale * roadWidth / 1000;
+             const h = asset.h * scale * roadWidth / 1000;
+             
+             // Posisikan di bawah (sesuai horizon)
+             const x = p.screen.x - w/2;
+             const y = p.screen.y - h; 
+
+             // Hindari rendering jika terlalu dekat atau terlalu jauh
+             if(p.camera.z > 0 && p.camera.z < (drawDistance * segmentLength) && x > -w && x < width + w) {
+                // Gambar Pembalap
+                ctx.save();
+                ctx.translate(p.screen.x, p.screen.y);
+                
+                // Rotasi Pembalap agar terlihat berbelok
+                let rotation = curve * 20; 
+                ctx.rotate(rotation * Math.PI / 180);
+
+                ctx.drawImage(asset.img, -w/2, -h, w, h);
+                ctx.restore();
+             }
+        }
+        
+        function render() {
+            ctx.clearRect(0,0,width,height);
+            let grd = ctx.createLinearGradient(0,0,0,height);
+            grd.addColorStop(0, "#0099cc");
+            grd.addColorStop(0.5, "#80dfff");
+            grd.addColorStop(1, "#144214"); 
+            ctx.fillStyle = grd;
+            ctx.fillRect(0,0,width,height);
+
+            let baseSegment = segments[Math.floor(playerZ/segmentLength) % segments.length];
+            let basePercent = (playerZ%segmentLength)/segmentLength;
+            
+            // Dapatkan Y ketinggian pemain untuk kamera
+            playerY = easeInOut(segments[Math.floor(playerZ/segmentLength)%segments.length].p1.world.y, 
+                                    segments[Math.ceil(playerZ/segmentLength)%segments.length].p2.world.y, basePercent);
+            
+            let maxy = height;
+            let x = 0;
+            let dx = -(baseSegment.curve * basePercent);
+
+            const renderedSprites = []; // Menyimpan AI yang sudah di-project
+            
+            for(let n = 0; n < drawDistance; n++) {
+                let segment = segments[(baseSegment.index + n) % segments.length];
+                let looped = segment.index < baseSegment.index;
+                let segmentLoopedZ = looped ? segments.length * segmentLength : 0;
+                
+                segment.p1.world.z = (segment.index * segmentLength) + segmentLoopedZ;
+                segment.p2.world.z = ((segment.index+1) * segmentLength) + segmentLoopedZ;
+
+                x  += dx;
+                dx += segment.curve;
+
+                project(segment.p1, (playerX * roadWidth) - x,      playerY + cameraHeight, playerZ, cameraDepth, width, height, roadWidth);
+                project(segment.p2, (playerX * roadWidth) - x - dx, playerY + cameraHeight, playerZ, cameraDepth, width, height, roadWidth);
+
+                if(segment.p1.camera.z <= cameraDepth || segment.p2.screen.y >= maxy || segment.p2.screen.y >= segment.p1.screen.y) continue;
+
+                renderPolygon(0, segment.p2.screen.y, width, segment.p2.screen.y, width, segment.p1.screen.y, 0, segment.p1.screen.y, segment.color.grass);
+                let w1 = segment.p1.screen.w, w2 = segment.p2.screen.w;
+                let x1 = segment.p1.screen.x, x2 = segment.p2.screen.x;
+                let y1 = segment.p1.screen.y, y2 = segment.p2.screen.y;
+                
+                renderPolygon(x1-w1*1.2, y1, x2-w2*1.2, y2, x2+w2*1.2, y2, x1+w1*1.2, y1, segment.color.rumble);
+                renderPolygon(x1-w1,     y1, x2-w2,     y2, x2+w2,     y2, x1+w1,     y1, segment.color.road);
+
+                if((segment.index/3)%2) {
+                   renderPolygon(x1-w1*0.02, y1, x2-w2*0.02, y2, x2+w2*0.02, y2, x1+w1*0.02, y1, '#fff'); 
+                }
+                
+                // Kumpulkan sprite (AI) yang ada di segmen ini
+                segment.sprites.forEach(sprite => {
+                     // Tambahkan data proyeksi ke array terpisah untuk di-render setelah road
+                     renderedSprites.push({
+                        sprite: sprite,
+                        segment: segment,
+                        z: segment.p1.camera.z,
+                        dx: x,
+                        curve: segment.curve,
+                        y: y1 
+                    });
+                });
+
+                maxy = segment.p2.screen.y;
+            }
+            
+            // Render Sprite (AI) dari belakang ke depan (sort by Z/depth)
+            renderedSprites.sort((a,b) => b.z - a.z); 
+            renderedSprites.forEach(item => {
+                renderSprite(item.sprite, item.segment, item.dx, item.curve);
+            });
+        }
+
+        // --- 3. PHYSICS & LOGIC ---
+        function update(dt) {
+            if(gameState !== 'PLAY') return;
+
+            let currentMaxSpeed = maxSpeed;
+            // Offroad jika x < -1 atau x > 1 (di luar jalan)
+            let isOffroad = (playerX < -1) || (playerX > 1);
+            
+            // OFFROAD LOGIC: Cepat kembali ke lintasan
+            const offroadWarning = document.getElementById('offroad-warning');
+            if(isOffroad) {
+                currentMaxSpeed = maxOffroadSpeed; 
+                totalScore = Math.max(0, totalScore - (100 * dt)); 
+                offroadTime = 1;
+                offroadWarning.classList.remove('hidden');
+                document.getElementById('cockpit').classList.add('bouncing');
+            } else {
+                offroadTime = 0;
+                offroadWarning.classList.add('hidden');
+                document.getElementById('cockpit').classList.remove('bouncing');
+            }
+            
+            let speedPercent = speed/levelMaxSpeed; 
+            
+            playerZ += speed * dt;
+            if(playerZ >= segments.length * segmentLength) {
+                 playerZ -= segments.length * segmentLength;
+            }
+
+            // Hitung kecepatan steering
+            let steeringMult = 1;
+            
+            // PENYEMPURNAAN LOGIKA OFFROAD: Jika di luar jalur, tingkatkan steering speed secara drastis
+            if(isOffroad) {
+                steeringMult = offroadSteeringBonus;
+            }
+            
+            let dx = dt * 2 * speedPercent; 
+            
+            if(keyLeft) playerX = playerX - (dx * steeringSpeed * speedPercent * 1.5 * steeringMult); 
+            else if(keyRight) playerX = playerX + (dx * steeringSpeed * speedPercent * 1.5 * steeringMult);
+            
+            // Auto-align lebih cepat saat offroad (0.9)
+            if(!keyLeft && !keyRight) playerX = playerX * (1 - (isOffroad ? 0.9 : 0.2) * dt); 
+
+            let playerSegment = segments[Math.floor(playerZ/segmentLength) % segments.length];
+            let centrifugalForce = dx * speedPercent * playerSegment.curve * 1.0; 
+            playerX = playerX - centrifugalForce;
+
+            isSliding = Math.abs(centrifugalForce) > 0.005 && speedPercent > 0.5 && !((keyLeft && playerSegment.curve > 0) || (keyRight && playerSegment.curve < 0));
+            
+            // --- Acceleration/Brake Control ---
+            if(keyGas && speed < currentMaxSpeed) speed = speed + (accel * dt);
+            else if(keyBrake) speed = speed + (brakeDecel * dt); 
+            else if(speed > 0) speed = speed + (decel * dt);
+
+            if (speed > currentMaxSpeed) {
+                 speed = speed + (brakeDecel * dt); 
+            }
+
+            speed = Math.max(0, Math.min(speed, levelMaxSpeed));
+            playerX = Math.max(-2, Math.min(2, playerX)); // Batasi hingga -2 dan 2 (luar rumput)
+            
+            // --- AI Opponent Movement ---
+            let aiMovement = false;
+            segments.forEach(seg => seg.sprites = []); // Reset sprites list
+            
+            opponents.forEach(opponent => {
+                // Majukan AI berdasarkan speedMult dan speed pemain
+                opponent.z += speed * opponent.speedMult * dt;
+                
+                // Looping di akhir lintasan
+                if (opponent.z >= segments.length * segmentLength) {
+                    opponent.z -= segments.length * segmentLength;
+                }
+
+                // AI Steering Logic (mengikuti kurva jalan)
+                const aiSegIndex = Math.floor(opponent.z / segmentLength) % segments.length;
+                const aiSegment = segments[aiSegIndex];
+                const aiCurve = aiSegment.curve;
+                
+                // AI mencoba tetap di jalur tengah
+                const targetX = aiCurve / 5; 
+                // Gerakan AI berdasarkan perbedaan posisi saat ini dengan posisi target (dikurangi centrifugal force)
+                opponent.x = opponent.x + ((targetX - opponent.x) * dt * 0.5) - (aiCurve * dt * 0.1); 
+                
+                // Tambahkan AI ke segmen saat ini
+                const currentSegIndex = Math.floor(opponent.z / segmentLength) % segments.length;
+                segments[currentSegIndex].sprites.push(opponent);
+                aiMovement = true;
+            });
+            
+            updateAudio(speed/levelMaxSpeed, offroadTime, isSliding);
+
+            // LOGIC TANDA PANAH
+            const arrow = document.getElementById('direction-arrow');
+            let lookAhead = 15; 
+            let nextSegment = segments[(playerSegment.index + lookAhead) % segments.length]; 
+            let curve = nextSegment.curve;
+            let curveIntensity = Math.min(1, Math.abs(curve) / 5); 
+
+            if (speed/levelMaxSpeed > 0.3) { 
+                if (Math.abs(curve) > 0.2) { 
+                    arrow.style.opacity = 1;
+                    let rotate = curve * -10; 
+                    
+                    if (curve > 0) {
+                        arrow.innerText = '⮕';
+                        arrow.style.transform = `translate(-50%, -50%) translateX(${curveIntensity * 80}px) rotate(${rotate}deg)`; 
+                    } else {
+                        arrow.innerText = '⬅';
+                        arrow.style.transform = `translate(-50%, -50%) translateX(${curveIntensity * -80}px) rotate(${rotate}deg)`; 
+                    }
+                } else {
+                    arrow.innerText = '▲'; 
+                    arrow.style.opacity = 0.5;
+                    arrow.style.transform = 'translate(-50%, -50%) rotate(0deg)';
+                }
+            } else {
+                 arrow.style.opacity = 0;
+            }
+
+            // Visual Cockpit
+            let lean = 0;
+            if(keyLeft) lean = -20;
+            if(keyRight) lean = 20;
+            lean -= playerSegment.curve * 5 * speed/levelMaxSpeed;
+            
+            const barImg = document.getElementById('bar-img');
+            barImg.style.transform = `rotate(${lean}deg) translateX(${lean}px)`;
+            if(keyBrake && speed > 0) {
+                 barImg.classList.add('braking');
+            } else {
+                 barImg.classList.remove('braking');
+            }
+
+            // Update HUD
+            document.getElementById('hud-speed').innerText = Math.floor(speed/100);
+            document.getElementById('hud-rpm').style.width = `${speed/levelMaxSpeed * 100}%`;
+            document.getElementById('hud-score').innerText = Math.floor(totalScore);
+            
+            if(checkPoints.length > 0 && playerZ > checkPoints[0]) {
+                checkPoints.shift();
+                triggerQuestion();
+            }
+
+            let totalDist = segments.length * segmentLength;
+            let pct = Math.floor((playerZ/totalDist) * 100);
+            document.getElementById('hud-dist').innerText = pct + "%";
+            
+            let elapsed = (Date.now() - startTime) / 1000;
+            let m = Math.floor(elapsed/60);
+            let s = Math.floor(elapsed%60);
+            document.getElementById('hud-time').innerText = `${m}:${s<10?'0':''}${s}`;
+        }
+
+        // --- 4. GAME SYSTEM HANDLERS ---
+        function startGame(lvl) {
+             // Pastikan gambar AI sudah dimuat sebelum memulai
+             if (Object.keys(imageAssets).length === 0) {
+                alert("Aset gambar belum dimuat. Mohon tunggu sebentar.");
+                return;
+             }
+             
+            saveMenuData();
+            
+            const nameInput = document.getElementById('inp-name').value;
+            
+            if(!nameInput) { 
+                alert("Masukkan Nama Pembalap!"); 
+                return; 
+            }
+
+            playerName = nameInput;
+            instructorName = document.getElementById('inp-instructor').value || 'Guru Mapel';
+            schoolName = document.getElementById('inp-school').value || 'SMK';
+            className = document.getElementById('inp-class').value || 'Kelas XII';
+
+            currentLevel = lvl;
+            playerZ = 0;
+            playerX = 0;
+            speed = 0; 
+            
+            levelQuestions = [...questionBank[lvl]].sort(() => Math.random() - 0.5);
+            currentQIndex = 0;
+            correctCount = 0;
+            totalScore = 1000; 
+
+            // Max Speed dalam KM/H * 100 untuk scaling engine
+            let levelMap = { easy: 10000, medium: 14000, hard: 18000 }; 
+            levelMaxSpeed = levelMap[lvl]; 
+            maxSpeed = levelMaxSpeed;
+            accel = maxSpeed/4;
+            decel = -maxSpeed/8;
+            brakeDecel = -maxSpeed/3; 
+
+            buildTrack();
+            initAudio(); 
+            
+            document.getElementById('menu-screen').classList.add('hidden');
+            gameState = 'PLAY';
+            startTime = Date.now();
+            
+            loop();
+        }
+
+        function triggerQuestion() {
+            if(currentQIndex >= 10) { endGame(); return; }
+
+            gameState = 'QUIZ';
+            speed = 0;
+            updateAudio(0, 0, false);
+            document.getElementById('direction-arrow').style.opacity = 0; 
+            
+            document.getElementById('alert-msg').classList.remove('hidden');
+            setTimeout(() => {
+                document.getElementById('alert-msg').classList.add('hidden');
+                showQuizUI();
+            }, 1500);
+        }
+
+        function showQuizUI() {
+            const modal = document.getElementById('quiz-modal');
+            modal.classList.remove('hidden');
+            
+            const qData = levelQuestions[currentQIndex];
+            document.getElementById('q-num').innerText = currentQIndex + 1;
+            document.getElementById('q-text').innerText = qData.q;
+            
+            const optsDiv = document.getElementById('q-options');
+            optsDiv.innerHTML = "";
+            
+            let answers = qData.a.map((txt, idx) => ({txt, idx})).sort(() => Math.random() - 0.5);
+            
+            answers.forEach(ans => {
+                const btn = document.createElement('button');
+                btn.className = "bg-gray-700 hover:bg-gray-600 p-4 rounded text-left font-bold border border-gray-500 hover:border-yellow-400 transition";
+                btn.innerText = ans.txt;
+                btn.onclick = () => answerQuestion(ans.idx === qData.c, modal);
+                optsDiv.appendChild(btn);
+            });
+        }
+
+        function answerQuestion(isCorrect, modal) {
+            modal.classList.add('hidden');
+            currentQIndex++;
+            
+            if(isCorrect) {
+                correctCount++;
+                totalScore += 50; 
+                speed = levelMaxSpeed * 0.3; // Memberi boost kecil
+            } else {
+                totalScore = Math.max(0, totalScore - 100); 
+                startTime += 10000; // Penalti waktu 10 detik
+                alert("Jawaban Salah! Penalti Waktu (+10 detik) & Poin (-100).");
+            }
+            
+            if(currentQIndex >= 10) {
+                endGame();
+            } else {
+                gameState = 'PLAY';
+            }
+        }
+
+        function endGame() {
+            gameState = 'END';
+            speed = 0;
+            updateAudio(0, 0, false);
+            document.getElementById('direction-arrow').style.opacity = 0;
+            document.getElementById('end-screen').classList.remove('hidden');
+            
+            const finalScore = Math.floor(totalScore);
+            
+            // --- KRITERIA KELULUSAN ---
+            const requiredScore = 700;
+            const requiredCorrect = 7;
+            const isPassed = (correctCount >= requiredCorrect) && (finalScore >= requiredScore);
+
+            document.getElementById('cert-name').innerText = playerName.toUpperCase();
+            document.getElementById('cert-school').innerText = schoolName.toUpperCase();
+            document.getElementById('cert-class').innerText = className.toUpperCase();
+            document.getElementById('cert-level').innerText = currentLevel.toUpperCase();
+            document.getElementById('cert-score').innerText = `${correctCount}/10 (Skor Akhir: ${finalScore})`;
+            document.getElementById('cert-time').innerText = document.getElementById('hud-time').innerText;
+            document.getElementById('cert-instructor').innerText = instructorName; 
+            
+            const certBox = document.getElementById('certificate-box');
+            const endStatus = document.getElementById('end-status');
+            const btnNext = document.getElementById('btn-next-level');
+            const btnDownload = document.getElementById('btn-download');
+
+            let nextLevel = '';
+            
+            if (isPassed) {
+                endStatus.innerText = "LULUS!";
+                endStatus.classList.remove('text-red-600');
+                endStatus.classList.add('text-green-600');
+                certBox.classList.remove('border-gray-800', 'border-red-600');
+                certBox.classList.add('border-green-600');
+                
+                if (currentLevel === 'easy') nextLevel = 'medium';
+                else if (currentLevel === 'medium') nextLevel = 'hard';
+
+                if (nextLevel && currentLevel !== 'hard') {
+                    btnNext.classList.remove('hidden');
+                    btnNext.setAttribute('data-level', nextLevel);
+                } else {
+                    btnNext.classList.add('hidden');
+                }
+                
+                // Tampilkan Tombol Download jika Lulus
+                btnDownload.classList.remove('hidden'); 
+                
+            } else {
+                endStatus.innerText = "GAGAL!";
+                endStatus.classList.remove('text-green-600');
+                endStatus.classList.add('text-red-600');
+                certBox.classList.remove('border-gray-800', 'border-green-600');
+                certBox.classList.add('border-red-600');
+                btnNext.classList.add('hidden');
+                
+                // Sembunyikan Tombol Download jika Gagal
+                btnDownload.classList.add('hidden'); 
+                
+                alert(`Anda GAGAL LULUS Level ${currentLevel.toUpperCase()}.\nSyarat Lulus:\n- Benar >= ${requiredCorrect}\n- Skor >= ${requiredScore}`);
+            }
+        }
+
+        function goToNextLevel() {
+            const nextLevel = document.getElementById('btn-next-level').getAttribute('data-level');
+            if (nextLevel === 'medium' || nextLevel === 'hard') {
+                document.getElementById('end-screen').classList.add('hidden');
+                startGame(nextLevel); 
+            } else {
+                alert("Anda sudah mencapai level tertinggi! Selamat!");
+                backToMenu(false); 
+            }
+        }
+
+        // --- FUNGSI DOWNLOAD SERTIFIKAT (Menggunakan html2canvas) ---
+        function downloadCertificate() {
+            const certBox = document.getElementById('certificate-box');
+            
+            // 1. Sembunyikan tombol dan atur background overlay menjadi putih untuk hasil screenshot yang bersih
+            document.querySelectorAll('#end-screen button').forEach(btn => btn.style.visibility = 'hidden');
+            document.getElementById('end-screen').style.backgroundColor = '#ffffff'; 
+            
+            // 2. Render elemen sertifikat menjadi canvas
+            html2canvas(certBox, {
+                scale: 2, // Mengatur skala untuk resolusi tinggi
+                allowTaint: true,
+                useCORS: true,
+                backgroundColor: '#ffffff' // Pastikan background putih
+            }).then(canvas => {
+                // 3. Kembalikan UI ke kondisi semula
+                document.querySelectorAll('#end-screen button').forEach(btn => btn.style.visibility = 'visible');
+                document.getElementById('end-screen').style.backgroundColor = 'rgba(24, 24, 27, 0.95)';
+
+                // 4. Konversi canvas ke Data URL (PNG)
+                const imgData = canvas.toDataURL('image/png');
+                
+                // 5. Buat tautan sementara untuk download
+                const a = document.createElement('a');
+                a.href = imgData;
+                a.download = `Sertifikat_MotoTech_${document.getElementById('cert-name').innerText}_${currentLevel.toUpperCase()}.png`;
+                
+                // 6. Klik tautan dan hapus
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                alert("Sertifikat berhasil diunduh sebagai PNG!");
+            }).catch(err => {
+                // Restore UI on error
+                document.querySelectorAll('#end-screen button').forEach(btn => btn.style.visibility = 'visible');
+                document.getElementById('end-screen').style.backgroundColor = 'rgba(24, 24, 27, 0.95)';
+                console.error('Error during canvas generation:', err);
+                alert("Gagal mengunduh sertifikat. Coba lagi.");
+            });
+        }
+
+
+        // --- 5. AUDIO SYSTEM (Sama seperti sebelumnya) ---
+        function createNoiseBuffer(duration) {
+            let bufferSize = audioCtx.sampleRate * duration;
+            let buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+            let output = buffer.getChannelData(0);
+            for (let i = 0; i < bufferSize; i++) output[i] = Math.random() * 2 - 1;
+            return buffer;
+        }
+
+        function initAudio() {
+            window.AudioContext = window.AudioContext || window.webkitAudioContext;
+            if(!audioCtx || audioCtx.state === 'closed') audioCtx = new AudioContext();
+            
+            if(!osc) {
+                osc = audioCtx.createOscillator();
+                gainNode = audioCtx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.value = 50;
+                osc.connect(gainNode);
+                
+                noise = audioCtx.createBufferSource();
+                noise.buffer = createNoiseBuffer(2); 
+                noise.loop = true;
+                noiseGain = audioCtx.createGain();
+                noise.connect(noiseGain);
+
+                offroadNoise = audioCtx.createBufferSource();
+                offroadNoise.buffer = createNoiseBuffer(3); 
+                offroadNoise.loop = true;
+                offroadGain = audioCtx.createGain();
+                offroadGain.gain.value = 0;
+                offroadNoise.connect(offroadGain);
+                
+                slipNoise = audioCtx.createBufferSource();
+                slipNoise.buffer = createNoiseBuffer(1); 
+                slipNoise.loop = true;
+                slipGain = audioCtx.createGain();
+                slipGain.gain.value = 0;
+                slipNoise.connect(slipGain);
+                
+                gainNode.connect(audioCtx.destination);
+                noiseGain.connect(audioCtx.destination);
+                offroadGain.connect(audioCtx.destination);
+                slipGain.connect(audioCtx.destination);
+                
+                try { osc.start(); } catch(e) {}
+                try { noise.start(); } catch(e) {}
+                try { offroadNoise.start(); } catch(e) {}
+                try { slipNoise.start(); } catch(e) {}
+                
+                gainNode.gain.value = 0;
+                noiseGain.gain.value = 0;
+            }
+        }
+
+        function updateAudio(rpmPct, isOffroad, isSliding) {
+            if(!audioCtx || gameState !== 'PLAY') return;
+
+            const currentTime = audioCtx.currentTime;
+
+            let freq = 60 + (rpmPct * 400);
+            osc.frequency.setTargetAtTime(freq, currentTime, 0.1);
+            let vol = rpmPct * 0.15;
+            gainNode.gain.setTargetAtTime(vol, currentTime, 0.1);
+            noiseGain.gain.setTargetAtTime(vol * 0.5, currentTime, 0.1);
+
+            const offroadVol = isOffroad ? 0.3 : 0;
+            offroadGain.gain.setTargetAtTime(offroadVol, currentTime, 0.1);
+
+            const slipVol = isSliding ? 0.4 : 0;
+            slipGain.gain.setTargetAtTime(slipVol, currentTime, 0.05);
+        }
+
+        // --- 6. CORE LOOP & CONTROLS ---
+        function resize() {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            canvas.width = width;
+            canvas.height = height;
+        }
+
+        function loop() {
+            let lastTime = new Date().getTime();
+            function frame() {
+                let now = new Date().getTime();
+                let dt = Math.min(1/30, (now - lastTime) / 1000); 
+                lastTime = now;
+                
+                if (gameState === 'PLAY') {
+                    update(dt);
+                    render();
+                }
+                
+                requestAnimationFrame(frame);
+            }
+            frame();
+        }
+
+        // --- Input Control Handler (Keyboard dan Sentuh) ---
+        function keyHandler(e, isPressed) {
+            if (gameState !== 'PLAY') return;
+
+            switch (e.key.toLowerCase()) {
+                case 'a':
+                case 'arrowleft':
+                    keyLeft = isPressed;
+                    break;
+                case 'd':
+                case 'arrowright':
+                    keyRight = isPressed;
+                    break;
+                case 'w':
+                case 'arrowup':
+                    keyGas = isPressed;
+                    if(isPressed) keyBrake = false; 
+                    break;
+                case 's':
+                case 'arrowdown':
+                case ' ': 
+                    keyBrake = isPressed;
+                    if(isPressed) keyGas = false; 
+                    break;
+                default:
+                    return; 
+            }
+            if ([' ', 'a', 'd', 'w', 's', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(e.key.toLowerCase())) {
+                 e.preventDefault(); 
+            }
+            
+            updateUIControl();
+        }
+
+        function updateUIControl() {
+            // Memberikan highlight visual pada tombol yang ditekan
+            document.getElementById('btn-left').style.backgroundColor = keyLeft ? 'rgba(255, 215, 0, 0.4)' : 'rgba(255, 255, 255, 0.1)';
+            document.getElementById('btn-right').style.backgroundColor = keyRight ? 'rgba(255, 215, 0, 0.4)' : 'rgba(255, 255, 255, 0.1)';
+            
+            document.getElementById('btn-gas').style.backgroundColor = keyGas ? 'rgba(220, 38, 38, 0.8)' : 'rgba(255, 255, 255, 0.1)';
+            document.getElementById('btn-brake').style.backgroundColor = keyBrake ? 'rgba(38, 130, 220, 0.8)' : 'rgba(255, 255, 255, 0.1)';
+        }
+        
+        window.addEventListener('keydown', (e) => keyHandler(e, true));
+        window.addEventListener('keyup', (e) => keyHandler(e, false));
+
+
+        // --- Touch Input Logic (Menggunakan Multi-Touch) ---
+        const activeTouches = new Map();
+        
+        const touchKeyMap = {
+            'btn-left': 'l', 'btn-right': 'r', 'btn-gas': 'g', 'btn-brake': 'b'
+        };
+
+        function setKeyState(key, isPressed) {
+            if (key === 'l') keyLeft = isPressed; 
+            else if (key === 'r') keyRight = isPressed; 
+            else if (key === 'g') {
+                keyGas = isPressed;
+                if(isPressed) keyBrake = false;
+            }
+            else if (key === 'b') { 
+                keyBrake = isPressed;
+                if(isPressed) keyGas = false;
+            }
+            updateUIControl();
+        }
+
+        function handleTouch(event, isStart) {
+            event.preventDefault();
+            if (audioCtx === null) initAudio(); 
+            
+            const touches = event.changedTouches;
+
+            for (let i = 0; i < touches.length; i++) {
+                const touch = touches[i];
+                const targetId = touch.target.id;
+                const key = touchKeyMap[targetId];
+
+                if (key) {
+                    if (isStart) {
+                        activeTouches.set(touch.identifier, key);
+                        setKeyState(key, true);
+                    } else {
+                        if (activeTouches.get(touch.identifier) === key) {
+                            setKeyState(key, false);
+                            activeTouches.delete(touch.identifier);
+                        }
+                    }
+                }
+            }
+        }
+        
+        document.getElementById('ui-layer').addEventListener('touchstart', (e) => handleTouch(e, true));
+        document.getElementById('ui-layer').addEventListener('touchend', (e) => handleTouch(e, false));
+        document.getElementById('ui-layer').addEventListener('touchcancel', (e) => handleTouch(e, false));
+        
+        // Tambahkan event listener mouse untuk desktop yang memiliki tombol sentuh visual
+        document.getElementById('btn-left').addEventListener('mousedown', (e) => setKeyState('l', true));
+        document.getElementById('btn-left').addEventListener('mouseup', (e) => setKeyState('l', false));
+        document.getElementById('btn-right').addEventListener('mousedown', (e) => setKeyState('r', true));
+        document.getElementById('btn-right').addEventListener('mouseup', (e) => setKeyState('r', false));
+        document.getElementById('btn-gas').addEventListener('mousedown', (e) => setKeyState('g', true));
+        document.getElementById('btn-gas').addEventListener('mouseup', (e) => setKeyState('g', false));
+        document.getElementById('btn-brake').addEventListener('mousedown', (e) => setKeyState('b', true));
+        document.getElementById('btn-brake').addEventListener('mouseup', (e) => setKeyState('b', false));
+
+
+        // Event Listeners
+        window.addEventListener('resize', resize);
+        resize();
+        
+        // --- Inisialisasi: Load aset dan data menu ---
+        loadAssets().then(() => {
+            console.log("Semua aset gambar dimuat.");
+            window.addEventListener('load', loadMenuData);
+        });
+
+    </script>
+</body>
+</html>
